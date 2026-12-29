@@ -1,0 +1,17 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">SwaraControl (స్వర కంట్రోల్)</string>
+    <string name="accessibility_service_label">SwaraControl వాయిస్ కంట్రోల్</string>
+    <string name="accessibility_service_description">మీ వాయిస్ కమాండ్స్ ద్వారా Back, Home, Scroll, బటన్ క్లిక్ మరియు టెక్స్ట్ టైపింగ్ చేయడానికి ఈ సర్వీస్ అవసరం. పాస్‌వర్డ్ స్క్రీన్లను ఇది చదవదు లేదా మార్చదు.</string>
+
+    <string name="subtitle">తెలుగు &amp; English వాయిస్ మొబైల్ కంట్రోల్</string>
+    <string name="status_running">ఫ్లోటింగ్ మైక్ ఆన్‌లో ఉంది</string>
+    <string name="status_stopped">ఫ్లోటింగ్ మైక్ ఆఫ్‌లో ఉంది</string>
+    <string name="btn_start_service">ఫ్లోటింగ్ మైక్ ప్రారంభించు (Start)</string>
+    <string name="btn_stop_service">ఫ్లోటింగ్ మైక్ ఆపు (Stop)</string>
+
+    <string name="notif_channel_name">Voice Control Service</string>
+    <string name="notif_title">SwaraControl యాక్టివ్‌గా ఉంది</string>
+    <string name="notif_text">మాట్లాడటానికి ఫ్లోటింగ్ మైక్ బటన్‌ను ట్యాప్ చేయండి</string>
+    <string name="notif_action_stop">ఆపు (Stop)</string>
+</resources>
