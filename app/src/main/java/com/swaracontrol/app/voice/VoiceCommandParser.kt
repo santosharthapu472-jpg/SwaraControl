@@ -7,7 +7,12 @@ package com.swaracontrol.app.voice
 object VoiceCommandParser {
 
     fun parse(input: String): VoiceCommand {
-        val raw = input.trim()
+        val raw = input
+            .replace("\u200C", "")
+            .replace("\u200D", "")
+            .trim()
+            .trimEnd('.', ',', '!', '?', '।')
+            .trim()
         if (raw.isEmpty()) return VoiceCommand.Unknown(raw)
         val text = raw.lowercase().replace(Regex("\\s+"), " ")
 
@@ -15,14 +20,21 @@ object VoiceCommandParser {
         extractAfterPrefix(
             text,
             raw,
-            listOf("టైప్ చేయి ", "టైప్ చెయ్ ", "టైప్ ", "రాయి ", "type ", "write ")
+            listOf(
+                "టైప్ చెయ్యండి ", "టైప్ చేయండి ", "టైప్ చెయ్యి ", "టైప్ చేయి ", "టైప్ చేయ్ ", "టైప్ చెయ్ ", "టైప్ ",
+                "రాయండి ", "రాయి ", "type ", "write "
+            )
         )?.let { return VoiceCommand.TypeText(it) }
 
         // 2. Web search
         extractAfterPrefix(
             text,
             raw,
-            listOf("సెర్చ్ చేయి ", "సెర్చ్ ", "గూగుల్ లో వెతుకు ", "గూగుల్‌లో వెతుకు ", "గూగుల్ లో ", "search for ", "search ", "google ")
+            listOf(
+                "సెర్చ్ చెయ్యి ", "సెర్చ్ చేయి ", "సెర్చ్ చేయ్ ", "సెర్చ్ చెయ్ ", "సెర్చ్ ",
+                "గూగుల్ లో వెతుకు ", "గూగుల్లో వెతుకు ", "గూగుల్ లో ", "గూగుల్లో ", "వెతుకు ",
+                "search for ", "search ", "google "
+            )
         )?.let { return VoiceCommand.WebSearch(it) }
 
         // 3. Call commands
@@ -35,10 +47,20 @@ object VoiceCommandParser {
         extractClickLabel(text, raw)?.let { return VoiceCommand.ClickText(it) }
 
         // 6. Flashlight
-        if (containsAny(text, "ఫ్లాష్ ఆన్", "టార్చ్ ఆన్", "లైట్ ఆన్", "flashlight on", "torch on", "turn on flashlight", "turn on torch")) {
+        if (containsAny(
+                text,
+                "ఫ్లాష్ ఆన్", "ఫ్లాష్ లైట్ ఆన్", "ఫ్లాష్‌లైట్ ఆన్", "టార్చ్ ఆన్", "టార్చ్ లైట్ ఆన్", "టార్చ్ వెలిగించు", "లైట్ ఆన్",
+                "flashlight on", "torch on", "turn on flashlight", "turn on torch"
+            )
+        ) {
             return VoiceCommand.SetFlashlight(true)
         }
-        if (containsAny(text, "ఫ్లాష్ ఆఫ్", "టార్చ్ ఆఫ్", "లైట్ ఆఫ్", "flashlight off", "torch off", "turn off flashlight", "turn off torch")) {
+        if (containsAny(
+                text,
+                "ఫ్లాష్ ఆఫ్", "ఫ్లాష్ లైట్ ఆఫ్", "ఫ్లాష్‌లైట్ ఆఫ్", "టార్చ్ ఆఫ్", "టార్చ్ లైట్ ఆఫ్", "టార్చ్ ఆపు", "లైట్ ఆఫ్",
+                "flashlight off", "torch off", "turn off flashlight", "turn off torch"
+            )
+        ) {
             return VoiceCommand.SetFlashlight(false)
         }
 
@@ -52,18 +74,28 @@ object VoiceCommandParser {
         if (containsAny(text, "సెట్టింగ్స్ ప్యానెల్", "క్విక్ సెట్టింగ్స్", "quick settings", "control center")) {
             return VoiceCommand.QuickSettings
         }
-        if (text == "సెట్టింగ్స్" || text == "settings" || text == "సెట్టింగ్స్ ఓపెన్" || text == "open settings") {
+        if (containsAny(text, "సెట్టింగ్స్ ఓపెన్", "సెట్టింగ్స్ ఆన్", "open settings") || text == "సెట్టింగ్స్" || text == "settings") {
             return VoiceCommand.OpenSettings()
         }
 
         // 8. Volume & media (must run before generic scroll keywords like "up"/"down")
-        if (containsAny(text, "వాల్యూమ్ పెంచు", "సౌండ్ పెంచు", "శబ్దం పెంచు", "volume up", "increase volume", "louder")) {
+        if (containsAny(
+                text,
+                "వాల్యూమ్ పెంచు", "వాల్యూమ్ పెంచండి", "సౌండ్ పెంచు", "సౌండ్ పెంచండి", "శబ్దం పెంచు", "సౌండ్ ఎక్కువ",
+                "volume up", "increase volume", "louder"
+            )
+        ) {
             return VoiceCommand.VolumeUp
         }
-        if (containsAny(text, "వాల్యూమ్ తగ్గించు", "సౌండ్ తగ్గించు", "శబ్దం తగ్గించు", "volume down", "decrease volume", "quieter")) {
+        if (containsAny(
+                text,
+                "వాల్యూమ్ తగ్గించు", "వాల్యూమ్ తగ్గించండి", "సౌండ్ తగ్గించు", "సౌండ్ తగ్గించండి", "శబ్దం తగ్గించు", "సౌండ్ తక్కువ",
+                "volume down", "decrease volume", "quieter"
+            )
+        ) {
             return VoiceCommand.VolumeDown
         }
-        if (containsAny(text, "అన్‌మ్యూట్", "అన్ మ్యూట్", "సౌండ్ ఆన్", "unmute")) {
+        if (containsAny(text, "అన్మ్యూట్", "అన్ మ్యూట్", "సౌండ్ ఆన్", "unmute")) {
             return VoiceCommand.Unmute
         }
         if (containsAny(text, "మ్యూట్", "సైలెంట్", "mute", "silent")) {
@@ -80,7 +112,7 @@ object VoiceCommandParser {
         }
 
         // 9. System navigation
-        if (containsAny(text, "వెనక్కి", "వెనుకకు", "బ్యాక్", "back", "venakki")) {
+        if (containsAny(text, "వెనక్కి", "వెనక్కు", "వెనుకకు", "బ్యాక్", "back", "venakki")) {
             return VoiceCommand.Back
         }
         if (containsAny(text, "హోమ్", "హోం", "home screen", "go home", "home")) {
@@ -92,7 +124,7 @@ object VoiceCommandParser {
         if (containsAny(text, "నోటిఫికేషన్లు", "నోటిఫికేషన్", "notifications", "notification panel")) {
             return VoiceCommand.Notifications
         }
-        if (containsAny(text, "స్క్రీన్ షాట్", "స్క్రీన్‌షాట్", "screenshot", "take screenshot")) {
+        if (containsAny(text, "స్క్రీన్ షాట్", "స్క్రీన్‌షాట్", "స్క్రీన్షాట్", "screenshot", "take screenshot")) {
             return VoiceCommand.Screenshot
         }
         if (containsAny(text, "పవర్ మెనూ", "power menu", "power dialog")) {
@@ -103,10 +135,10 @@ object VoiceCommandParser {
         }
 
         // 10. Scrolling & swipe gestures
-        if (text == "down" || containsAny(text, "కిందికి", "కిందకి", "క్రిందికి", "స్క్రోల్ డౌన్", "scroll down", "kindiki")) {
+        if (text == "down" || containsAny(text, "కిందికి", "కిందకి", "కిందకు", "క్రిందికి", "స్క్రోల్ డౌన్", "scroll down", "kindiki")) {
             return VoiceCommand.ScrollDown
         }
-        if (text == "up" || containsAny(text, "పైకి", "స్క్రోల్ అప్", "scroll up", "paiki")) {
+        if (text == "up" || containsAny(text, "పైకి", "పైకు", "స్క్రోల్ అప్", "scroll up", "paiki")) {
             return VoiceCommand.ScrollUp
         }
         if (text == "left" || containsAny(text, "ఎడమవైపు", "ఎడమ", "swipe left")) {
@@ -116,7 +148,7 @@ object VoiceCommandParser {
             return VoiceCommand.SwipeRight
         }
 
-        // 11. Open app ("వాట్సాప్ ఓపెన్ చేయి" / "open whatsapp")
+        // 11. Open app ("ఇంస్టాగ్రామ్ ఓపెన్ చెయ్యి" / "యూట్యూబ్ ఆన్ చెయ్యి" / "open whatsapp")
         extractAppName(text, raw)?.let { return VoiceCommand.OpenApp(it) }
 
         return VoiceCommand.Unknown(raw)
@@ -133,10 +165,22 @@ object VoiceCommandParser {
     }
 
     private fun extractCallTarget(lower: String, raw: String): String? {
-        extractAfterPrefix(lower, raw, listOf("కాల్ చేయి ", "కాల్ చెయ్ ", "కాల్ ", "ఫోన్ చేయి ", "call "))
-            ?.let { return it }
+        extractAfterPrefix(
+            lower,
+            raw,
+            listOf(
+                "కాల్ చెయ్యండి ", "కాల్ చేయండి ", "కాల్ చెయ్యి ", "కాల్ చేయి ", "కాల్ చేయ్ ", "కాల్ చెయ్ ", "కాల్ ",
+                "ఫోన్ చెయ్యి ", "ఫోన్ చేయి ", "ఫోన్ చేయ్ ", "ఫోన్ చెయ్ ", "call "
+            )
+        )?.let { return it }
 
-        val suffixes = listOf(" కి కాల్ చేయి", " కు కాల్ చేయి", " కి కాల్", " కు కాల్", " కి ఫోన్ చేయి", " కు ఫోన్")
+        val suffixes = listOf(
+            " కి కాల్ చెయ్యండి", " కు కాల్ చెయ్యండి", " కి కాల్ చేయండి", " కు కాల్ చేయండి",
+            " కి కాల్ చెయ్యి", " కు కాల్ చెయ్యి", " కి కాల్ చేయి", " కు కాల్ చేయి",
+            " కి కాల్ చేయ్", " కు కాల్ చేయ్", " కి కాల్ చెయ్", " కు కాల్ చెయ్",
+            " కి కాల్", " కు కాల్",
+            " కి ఫోన్ చెయ్యి", " కు ఫోన్ చెయ్యి", " కి ఫోన్ చేయి", " కు ఫోన్ చేయి", " కి ఫోన్", " కు ఫోన్"
+        )
         for (suffix in suffixes) {
             if (lower.endsWith(suffix)) {
                 val value = raw.substring(0, raw.length - suffix.length).trim()
@@ -147,10 +191,20 @@ object VoiceCommandParser {
     }
 
     private fun extractClickLabel(lower: String, raw: String): String? {
-        extractAfterPrefix(lower, raw, listOf("క్లిక్ చేయి ", "క్లిక్ ", "నొక్కు ", "ట్యాప్ చేయి ", "click ", "tap ", "press "))
-            ?.let { return it }
+        extractAfterPrefix(
+            lower,
+            raw,
+            listOf(
+                "క్లిక్ చెయ్యండి ", "క్లిక్ చేయండి ", "క్లిక్ చెయ్యి ", "క్లిక్ చేయి ", "క్లిక్ చేయ్ ", "క్లిక్ ",
+                "ట్యాప్ చెయ్యి ", "ట్యాప్ చేయి ", "ట్యాప్ ", "నొక్కు ", "నొక్కండి ",
+                "click ", "tap ", "press "
+            )
+        )?.let { return it }
 
-        val suffixes = listOf(" క్లిక్ చేయి", " క్లిక్ చెయ్", " క్లిక్", " నొక్కు", " నొక్కండి", " ట్యాప్ చేయి")
+        val suffixes = listOf(
+            " క్లిక్ చెయ్యండి", " క్లిక్ చేయండి", " క్లిక్ చెయ్యి", " క్లిక్ చేయి", " క్లిక్ చేయ్", " క్లిక్ చెయ్", " క్లిక్",
+            " ట్యాప్ చెయ్యి", " ట్యాప్ చేయి", " ట్యాప్", " నొక్కండి", " నొక్కు", " నొక్కి"
+        )
         for (suffix in suffixes) {
             if (lower.endsWith(suffix)) {
                 val value = raw.substring(0, raw.length - suffix.length).trim()
@@ -161,17 +215,35 @@ object VoiceCommandParser {
     }
 
     private fun extractAppName(lower: String, raw: String): String? {
-        extractAfterPrefix(lower, raw, listOf("ఓపెన్ చేయి ", "ఓపెన్ ", "తెరువు ", "open ", "launch "))
-            ?.let { return it }
+        val prefixes = listOf(
+            "ఓపెన్ చెయ్యండి ", "ఓపెన్ చేయండి ", "ఓపెన్ చెయ్యి ", "ఓపెన్ చేయి ", "ఓపెన్ చేయ్ ", "ఓపెన్ చెయ్ ", "ఓపెన్ ",
+            "ఆన్ చెయ్యండి ", "ఆన్ చేయండి ", "ఆన్ చెయ్యి ", "ఆన్ చేయి ", "ఆన్ చేయ్ ", "ఆన్ చెయ్ ", "ఆన్ ",
+            "స్టార్ట్ చెయ్యి ", "స్టార్ట్ చేయి ", "స్టార్ట్ చేయ్ ", "స్టార్ట్ ",
+            "తెరవండి ", "తెరువు ", "తెరవమ్మా ",
+            "open ", "launch ", "start "
+        )
+        extractAfterPrefix(lower, raw, prefixes)?.let { return cleanAppSuffix(it) }
 
-        val suffixes = listOf(" ఓపెన్ చేయి", " ఓపెన్ చెయ్", " ఓపెన్", " తెరువు", " తెరవండి", " యాప్ ఓపెన్", " open")
+        val suffixes = listOf(
+            " ఓపెన్ చెయ్యండి", " ఓపెన్ చేయండి", " ఓపెన్ చెయ్యి", " ఓపెన్ చేయి", " ఓపెన్ చేయ్", " ఓపెన్ చెయ్", " ఓపెన్",
+            " ఆన్ చెయ్యండి", " ఆన్ చేయండి", " ఆన్ చెయ్యి", " ఆన్ చేయి", " ఆన్ చేయ్", " ఆన్ చెయ్", " ఆన్",
+            " స్టార్ట్ చెయ్యి", " స్టార్ట్ చేయి", " స్టార్ట్ చేయ్", " స్టార్ట్",
+            " తెరవండి", " తెరువు", " పెట్టు", " పెట్టండి", " పెట్టమ్మా",
+            " open", " launch", " start"
+        )
         for (suffix in suffixes) {
             if (lower.endsWith(suffix)) {
-                val value = raw.substring(0, raw.length - suffix.length).trim()
+                val value = cleanAppSuffix(raw.substring(0, raw.length - suffix.length).trim())
                 if (value.isNotEmpty()) return value
             }
         }
         return null
+    }
+
+    private fun cleanAppSuffix(name: String): String {
+        return name
+            .replace(Regex("\\s*(యాప్|app)$", RegexOption.IGNORE_CASE), "")
+            .trim()
     }
 
     private fun extractAlarm(lower: String): Pair<Int, Int>? {

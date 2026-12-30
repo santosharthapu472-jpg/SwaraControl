@@ -29,6 +29,12 @@ class VoiceCommandParserTest {
     @Test
     fun parsesOpenAppCommands() {
         assertEquals(VoiceCommand.OpenApp("వాట్సాప్"), VoiceCommandParser.parse("వాట్సాప్ ఓపెన్ చేయి"))
+        assertEquals(VoiceCommand.OpenApp("ఇంస్టాగ్రామ్"), VoiceCommandParser.parse("ఇంస్టాగ్రామ్ ఓపెన్ చెయ్యి"))
+        assertEquals(VoiceCommand.OpenApp("యూట్యూబ్"), VoiceCommandParser.parse("యూట్యూబ్ ఆన్ చెయ్యి"))
+        assertEquals(VoiceCommand.OpenApp("యూట్యూబ్"), VoiceCommandParser.parse("యూట్యూబ్ ఆన్ చేయి"))
+        assertEquals(VoiceCommand.OpenApp("వాట్సాప్"), VoiceCommandParser.parse("వాట్సాప్ ఆన్ చేయండి"))
+        assertEquals(VoiceCommand.OpenApp("ఇంస్టాగ్రామ్"), VoiceCommandParser.parse("ఇంస్టాగ్రామ్ యాప్ ఓపెన్ చెయ్యి."))
+        assertEquals(VoiceCommand.OpenApp("ఫోన్‌పే".replace("\u200C", "")), VoiceCommandParser.parse("ఫోన్‌పే పెట్టు"))
         assertEquals(VoiceCommand.OpenApp("YouTube"), VoiceCommandParser.parse("open YouTube"))
         assertEquals(VoiceCommand.OpenApp("కెమెరా"), VoiceCommandParser.parse("కెమెరా తెరువు"))
     }

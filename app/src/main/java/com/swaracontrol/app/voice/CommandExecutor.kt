@@ -227,8 +227,42 @@ class CommandExecutor(private val context: Context) {
     }
 
     private fun openApp(rawName: String): CommandResult {
-        val normalized = normalizeAppAlias(rawName.trim().lowercase())
+        val cleanedRaw = rawName.replace("\u200C", "").replace("\u200D", "").trim().lowercase()
+        val normalized = normalizeAppAlias(cleanedRaw)
+        val compact = normalized.replace(" ", "")
         val pm = context.packageManager
+
+        // Direct package-name match for popular apps in case labels are localized
+        val knownPackages = mapOf(
+            "instagram" to "com.instagram.android",
+            "youtube" to "com.google.android.youtube",
+            "whatsapp" to "com.whatsapp",
+            "chrome" to "com.android.chrome",
+            "maps" to "com.google.android.apps.maps",
+            "gmail" to "com.google.android.gm",
+            "play store" to "com.android.vending",
+            "telegram" to "org.telegram.messenger",
+            "facebook" to "com.facebook.katana",
+            "truecaller" to "com.truecaller",
+            "phonepe" to "com.phonepe.app",
+            "google pay" to "com.google.android.apps.nbu.paisa.user",
+            "paytm" to "net.one97.paytm",
+            "spotify" to "com.spotify.music",
+            "netflix" to "com.netflix.mediaclient",
+            "excel" to "com.microsoft.office.excel"
+        )
+        knownPackages[normalized]?.let { pkg ->
+            pm.getLaunchIntentForPackage(pkg)?.let { launch ->
+                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                context.startActivity(launch)
+                val appLabel = try {
+                    pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+                } catch (_: Exception) {
+                    normalized.replaceFirstChar { it.uppercase() }
+                }
+                return CommandResult(true, "$appLabel ఓపెన్ చేశాను", "Opened $appLabel")
+            }
+        }
 
         val launcherIntent = Intent(Intent.ACTION_MAIN, null).apply {
             addCategory(Intent.CATEGORY_LAUNCHER)
@@ -237,11 +271,11 @@ class CommandExecutor(private val context: Context) {
 
         val matched = apps.firstOrNull { info ->
             val label = info.loadLabel(pm).toString().lowercase()
-            label == normalized
+            label == normalized || label.replace(" ", "") == compact
         } ?: apps.firstOrNull { info ->
             val label = info.loadLabel(pm).toString().lowercase()
             val pkg = info.activityInfo.packageName.lowercase()
-            label.contains(normalized) || pkg.contains(normalized)
+            label.contains(normalized) || label.replace(" ", "").contains(compact) || pkg.contains(compact)
         }
 
         if (matched != null) {
@@ -268,14 +302,29 @@ class CommandExecutor(private val context: Context) {
     }
 
     private fun normalizeAppAlias(name: String): String {
+        val compact = name.replace(" ", "")
         val aliases = mapOf(
             "వాట్సాప్" to "whatsapp",
-            "వాట్స్ యాప్" to "whatsapp",
+            "వాట్సప్" to "whatsapp",
+            "వాట్స్యాప్" to "whatsapp",
             "యూట్యూబ్" to "youtube",
             "యుట్యూబ్" to "youtube",
+            "యూటుబ్" to "youtube",
+            "యూట్యుబ్" to "youtube",
+            "ఇంస్టాగ్రామ్" to "instagram",
+            "ఇన్స్టాగ్రామ్" to "instagram",
+            "ఇన్ష్టాగ్రామ్" to "instagram",
+            "ఇంస్టా" to "instagram",
+            "ఇన్స్టా" to "instagram",
+            "ఫేస్బుక్" to "facebook",
+            "ఫేస్బుక్కు" to "facebook",
+            "టెలిగ్రామ్" to "telegram",
+            "స్నాప్చాట్" to "snapchat",
+            "ట్విట్టర్" to "twitter",
             "క్రోమ్" to "chrome",
             "గూగుల్" to "google",
             "కెమెరా" to "camera",
+            "కెమరా" to "camera",
             "ఫోన్" to "phone",
             "డయలర్" to "phone",
             "మెసేజెస్" to "messages",
@@ -283,19 +332,39 @@ class CommandExecutor(private val context: Context) {
             "మ్యాప్స్" to "maps",
             "సెట్టింగ్స్" to "settings",
             "క్యాలిక్యులేటర్" to "calculator",
+            "కాల్కులేటర్" to "calculator",
             "గ్యాలరీ" to "gallery",
             "ఫోటోస్" to "photos",
+            "ఆల్బమ్స్" to "albums",
             "క్లాక్" to "clock",
             "అలారం" to "clock",
-            "ఇన్‌స్టాగ్రామ్" to "instagram",
-            "ఇన్స్టాగ్రామ్" to "instagram",
-            "ఫేస్‌బుక్" to "facebook",
-            "టెలిగ్రామ్" to "telegram",
             "జిమెయిల్" to "gmail",
             "మెయిల్" to "gmail",
-            "ప్లే స్టోర్" to "play store"
+            "ప్లేస్టోర్" to "play store",
+            "ఫోన్పే" to "phonepe",
+            "గూగుల్పే" to "google pay",
+            "జీపే" to "google pay",
+            "పేటీఎం" to "paytm",
+            "పేటిఎం" to "paytm",
+            "హాట్స్టార్" to "hotstar",
+            "జియోహాట్స్టార్" to "jiohotstar",
+            "నెట్ఫ్లిక్స్" to "netflix",
+            "స్పాటిఫై" to "spotify",
+            "అమెజాన్" to "amazon",
+            "ఫ్లిప్కార్ట్" to "flipkart",
+            "మీషో" to "meesho",
+            "స్విగ్గీ" to "swiggy",
+            "జొమాటో" to "zomato",
+            "ట్రూకాలర్" to "truecaller",
+            "ఎక్సెల్" to "excel",
+            "ట్రాన్స్లేట్" to "translate",
+            "ఫైల్స్" to "files",
+            "కాంటాక్ట్స్" to "contacts",
+            "క్యాలెండర్" to "calendar",
+            "నోట్స్" to "notes",
+            "పబ్లిక్" to "public"
         )
-        return aliases[name] ?: name
+        return aliases[name] ?: aliases[compact] ?: name
     }
 
     private fun callTarget(target: String): CommandResult {
