@@ -25,8 +25,32 @@ class CommandExecutor(private val context: Context) {
     private val cameraManager = context.getSystemService(Context.CAMERA_SERVICE) as CameraManager
 
     fun execute(rawInput: String): CommandResult {
-        val command = VoiceCommandParser.parse(rawInput)
-        return executeCommand(command)
+        val (spoken, chain) = resolveBestChain(listOf(rawInput))
+        val first = chain.firstOrNull() ?: VoiceCommand.Unknown(spoken)
+        return executeCommand(first)
+    }
+
+    /**
+     * Checks all SpeechRecognizer candidates, prefers the first known command chain,
+     * and if none match a verb rule, checks whether any candidate directly matches
+     * an installed app name on the phone.
+     */
+    fun resolveBestChain(candidates: List<String>): Pair<String, List<VoiceCommand>> {
+        val (bestText, parsedChain) = VoiceCommandParser.parseBestChain(candidates)
+        if (parsedChain.any { it !is VoiceCommand.Unknown }) {
+            return bestText to parsedChain
+        }
+
+        // Fallback: try matching any spoken candidate directly against installed app labels
+        for (candidate in candidates) {
+            val cleaned = candidate.trim()
+            if (cleaned.isEmpty()) continue
+            if (findInstalledApp(cleaned) != null) {
+                return cleaned to listOf(VoiceCommand.OpenApp(cleaned))
+            }
+        }
+
+        return bestText to parsedChain
     }
 
     fun executeCommand(command: VoiceCommand): CommandResult {
@@ -181,11 +205,21 @@ class CommandExecutor(private val context: Context) {
         }
     }
 
-    private fun accessibilityMissingResult() = CommandResult(
-        false,
-        "ముందుగా Accessibility Service ఆన్ చేయండి",
-        "Please enable SwaraControl Accessibility Service first"
-    )
+    private fun accessibilityMissingResult(): CommandResult {
+        return if (VoiceAccessibilityService.isEnabledInSettings(context)) {
+            CommandResult(
+                false,
+                "Accessibility రీ-స్టార్ట్ చేయాలి: Settings → Accessibility → SwaraControl OFF చేసి మళ్లీ ON చేయండి",
+                "Accessibility disconnected: toggle SwaraControl OFF and back ON in Settings"
+            )
+        } else {
+            CommandResult(
+                false,
+                "ముందుగా Accessibility Service ఆన్ చేయండి",
+                "Please enable SwaraControl Accessibility Service first"
+            )
+        }
+    }
 
     private fun sendMediaKey(keyCode: Int) {
         audioManager.dispatchMediaKeyEvent(KeyEvent(KeyEvent.ACTION_DOWN, keyCode))
@@ -226,65 +260,16 @@ class CommandExecutor(private val context: Context) {
         }
     }
 
+    private data class ResolvedApp(val packageName: String, val label: String)
+
     private fun openApp(rawName: String): CommandResult {
-        val cleanedRaw = rawName.replace("\u200C", "").replace("\u200D", "").trim().lowercase()
-        val normalized = normalizeAppAlias(cleanedRaw)
-        val compact = normalized.replace(" ", "")
-        val pm = context.packageManager
-
-        // Direct package-name match for popular apps in case labels are localized
-        val knownPackages = mapOf(
-            "instagram" to "com.instagram.android",
-            "youtube" to "com.google.android.youtube",
-            "whatsapp" to "com.whatsapp",
-            "chrome" to "com.android.chrome",
-            "maps" to "com.google.android.apps.maps",
-            "gmail" to "com.google.android.gm",
-            "play store" to "com.android.vending",
-            "telegram" to "org.telegram.messenger",
-            "facebook" to "com.facebook.katana",
-            "truecaller" to "com.truecaller",
-            "phonepe" to "com.phonepe.app",
-            "google pay" to "com.google.android.apps.nbu.paisa.user",
-            "paytm" to "net.one97.paytm",
-            "spotify" to "com.spotify.music",
-            "netflix" to "com.netflix.mediaclient",
-            "excel" to "com.microsoft.office.excel"
-        )
-        knownPackages[normalized]?.let { pkg ->
-            pm.getLaunchIntentForPackage(pkg)?.let { launch ->
-                launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                context.startActivity(launch)
-                val appLabel = try {
-                    pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
-                } catch (_: Exception) {
-                    normalized.replaceFirstChar { it.uppercase() }
-                }
-                return CommandResult(true, "$appLabel ఓపెన్ చేశాను", "Opened $appLabel")
-            }
-        }
-
-        val launcherIntent = Intent(Intent.ACTION_MAIN, null).apply {
-            addCategory(Intent.CATEGORY_LAUNCHER)
-        }
-        val apps = pm.queryIntentActivities(launcherIntent, 0)
-
-        val matched = apps.firstOrNull { info ->
-            val label = info.loadLabel(pm).toString().lowercase()
-            label == normalized || label.replace(" ", "") == compact
-        } ?: apps.firstOrNull { info ->
-            val label = info.loadLabel(pm).toString().lowercase()
-            val pkg = info.activityInfo.packageName.lowercase()
-            label.contains(normalized) || label.replace(" ", "").contains(compact) || pkg.contains(compact)
-        }
-
-        if (matched != null) {
-            val launch = pm.getLaunchIntentForPackage(matched.activityInfo.packageName)
+        val resolved = findInstalledApp(rawName)
+        if (resolved != null) {
+            val launch = context.packageManager.getLaunchIntentForPackage(resolved.packageName)
             if (launch != null) {
                 launch.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 context.startActivity(launch)
-                val appLabel = matched.loadLabel(pm).toString()
-                return CommandResult(true, "$appLabel ఓపెన్ చేశాను", "Opened $appLabel")
+                return CommandResult(true, "${resolved.label} ఓపెన్ చేశాను", "Opened ${resolved.label}")
             }
         }
 
@@ -301,70 +286,61 @@ class CommandExecutor(private val context: Context) {
         )
     }
 
-    private fun normalizeAppAlias(name: String): String {
-        val compact = name.replace(" ", "")
-        val aliases = mapOf(
-            "వాట్సాప్" to "whatsapp",
-            "వాట్సప్" to "whatsapp",
-            "వాట్స్యాప్" to "whatsapp",
-            "యూట్యూబ్" to "youtube",
-            "యుట్యూబ్" to "youtube",
-            "యూటుబ్" to "youtube",
-            "యూట్యుబ్" to "youtube",
-            "ఇంస్టాగ్రామ్" to "instagram",
-            "ఇన్స్టాగ్రామ్" to "instagram",
-            "ఇన్ష్టాగ్రామ్" to "instagram",
-            "ఇంస్టా" to "instagram",
-            "ఇన్స్టా" to "instagram",
-            "ఫేస్బుక్" to "facebook",
-            "ఫేస్బుక్కు" to "facebook",
-            "టెలిగ్రామ్" to "telegram",
-            "స్నాప్చాట్" to "snapchat",
-            "ట్విట్టర్" to "twitter",
-            "క్రోమ్" to "chrome",
-            "గూగుల్" to "google",
-            "కెమెరా" to "camera",
-            "కెమరా" to "camera",
-            "ఫోన్" to "phone",
-            "డయలర్" to "phone",
-            "మెసేజెస్" to "messages",
-            "మెసేజ్" to "messages",
-            "మ్యాప్స్" to "maps",
-            "సెట్టింగ్స్" to "settings",
-            "క్యాలిక్యులేటర్" to "calculator",
-            "కాల్కులేటర్" to "calculator",
-            "గ్యాలరీ" to "gallery",
-            "ఫోటోస్" to "photos",
-            "ఆల్బమ్స్" to "albums",
-            "క్లాక్" to "clock",
-            "అలారం" to "clock",
-            "జిమెయిల్" to "gmail",
-            "మెయిల్" to "gmail",
-            "ప్లేస్టోర్" to "play store",
-            "ఫోన్పే" to "phonepe",
-            "గూగుల్పే" to "google pay",
-            "జీపే" to "google pay",
-            "పేటీఎం" to "paytm",
-            "పేటిఎం" to "paytm",
-            "హాట్స్టార్" to "hotstar",
-            "జియోహాట్స్టార్" to "jiohotstar",
-            "నెట్ఫ్లిక్స్" to "netflix",
-            "స్పాటిఫై" to "spotify",
-            "అమెజాన్" to "amazon",
-            "ఫ్లిప్కార్ట్" to "flipkart",
-            "మీషో" to "meesho",
-            "స్విగ్గీ" to "swiggy",
-            "జొమాటో" to "zomato",
-            "ట్రూకాలర్" to "truecaller",
-            "ఎక్సెల్" to "excel",
-            "ట్రాన్స్లేట్" to "translate",
-            "ఫైల్స్" to "files",
-            "కాంటాక్ట్స్" to "contacts",
-            "క్యాలెండర్" to "calendar",
-            "నోట్స్" to "notes",
-            "పబ్లిక్" to "public"
-        )
-        return aliases[name] ?: aliases[compact] ?: name
+    private fun findInstalledApp(rawName: String): ResolvedApp? {
+        val normalized = AppAliases.resolve(rawName)
+        val compact = normalized.replace(" ", "")
+        if (compact.length < 2) return null
+        val pm = context.packageManager
+
+        // 1. Direct package-name match for popular apps
+        AppAliases.knownPackages[normalized]?.let { pkg ->
+            if (pm.getLaunchIntentForPackage(pkg) != null) {
+                val appLabel = try {
+                    pm.getApplicationLabel(pm.getApplicationInfo(pkg, 0)).toString()
+                } catch (_: Exception) {
+                    normalized.replaceFirstChar { it.uppercase() }
+                }
+                return ResolvedApp(pkg, appLabel)
+            }
+        }
+
+        val launcherIntent = Intent(Intent.ACTION_MAIN, null).apply {
+            addCategory(Intent.CATEGORY_LAUNCHER)
+        }
+        val apps = pm.queryIntentActivities(launcherIntent, 0)
+
+        // 2. Exact label match
+        apps.firstOrNull { info ->
+            val label = info.loadLabel(pm).toString().lowercase()
+            label == normalized || label.replace(" ", "") == compact
+        }?.let { return ResolvedApp(it.activityInfo.packageName, it.loadLabel(pm).toString()) }
+
+        // 3. Substring label or package match
+        apps.firstOrNull { info ->
+            val label = info.loadLabel(pm).toString().lowercase()
+            val pkg = info.activityInfo.packageName.lowercase()
+            label.contains(normalized) || label.replace(" ", "").contains(compact) || pkg.contains(compact)
+        }?.let { return ResolvedApp(it.activityInfo.packageName, it.loadLabel(pm).toString()) }
+
+        // 4. Gentle fuzzy edit-distance match for minor speech-to-text typos
+        if (compact.length >= 4) {
+            val maxDist = if (compact.length >= 7) 2 else 1
+            var bestApp: ResolvedApp? = null
+            var bestDist = Int.MAX_VALUE
+            for (info in apps) {
+                val label = info.loadLabel(pm).toString()
+                val labelCompact = label.lowercase().replace(" ", "")
+                if (labelCompact.length < 3) continue
+                val dist = AppAliases.editDistance(compact, labelCompact)
+                if (dist <= maxDist && dist < bestDist) {
+                    bestDist = dist
+                    bestApp = ResolvedApp(info.activityInfo.packageName, label)
+                }
+            }
+            if (bestApp != null) return bestApp
+        }
+
+        return null
     }
 
     private fun callTarget(target: String): CommandResult {

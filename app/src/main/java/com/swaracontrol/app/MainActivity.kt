@@ -281,9 +281,22 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
         binding.tvOverlayStatus.text = if (overlayOk) "✓ ఆన్‌లో ఉంది" else "అనుమతి అవసరం"
         binding.tvOverlayStatus.setTextColor(ContextCompat.getColor(this, if (overlayOk) R.color.status_ok else R.color.status_warn))
 
-        val accOk = VoiceAccessibilityService.isEnabled(this)
-        binding.tvAccessibilityStatus.text = if (accOk) "✓ ఆన్‌లో ఉంది" else "ఆన్ చేయాల్సి ఉంది"
-        binding.tvAccessibilityStatus.setTextColor(ContextCompat.getColor(this, if (accOk) R.color.status_ok else R.color.status_warn))
+        val accConnected = VoiceAccessibilityService.isConnected()
+        val accInSettings = VoiceAccessibilityService.isEnabledInSettings(this)
+        when {
+            accConnected -> {
+                binding.tvAccessibilityStatus.text = "✓ కనెక్ట్ అయింది (సిద్ధంగా ఉంది)"
+                binding.tvAccessibilityStatus.setTextColor(ContextCompat.getColor(this, R.color.status_ok))
+            }
+            accInSettings -> {
+                binding.tvAccessibilityStatus.text = "⚠ డిస్‌కనెక్ట్ అయింది — OFF చేసి మళ్లీ ON చేయండి"
+                binding.tvAccessibilityStatus.setTextColor(ContextCompat.getColor(this, R.color.status_danger))
+            }
+            else -> {
+                binding.tvAccessibilityStatus.text = "ఆన్ చేయాల్సి ఉంది"
+                binding.tvAccessibilityStatus.setTextColor(ContextCompat.getColor(this, R.color.status_warn))
+            }
+        }
 
         val callOk = hasCallAndContactsPermission()
         binding.tvCallStatus.text = if (callOk) "✓ అనుమతి ఇచ్చారు" else "వాయిస్ కాల్స్ కోసం (Optional)"

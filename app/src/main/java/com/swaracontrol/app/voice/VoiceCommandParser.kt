@@ -2,18 +2,109 @@ package com.swaracontrol.app.voice
 
 /**
  * Parses Telugu, Tanglish (Romanized Telugu), and English voice transcripts
- * into strongly-typed [VoiceCommand] objects.
+ * into strongly-typed [VoiceCommand] objects, including multi-step chains
+ * (e.g., "యూట్యూబ్ ఆన్ చేసి కిందికి స్క్రోల్ చెయ్యి").
  */
 object VoiceCommandParser {
 
+    // Connectors that split two commands spoken together in one sentence.
+    private val chainConnectors = listOf(
+        " ఆ తర్వాత ",
+        " తర్వాత ",
+        " చేసి ",
+        " తెరిచి ",
+        " మరియు ",
+        " and then ",
+        " then ",
+        " and "
+    )
+
+    private val fillerWords = listOf(
+        "దయచేసి ",
+        "ప్లీజ్ ",
+        "ఒకసారి ",
+        "కొంచెం ",
+        "నాకు ",
+        "ఫోన్లో ",
+        "ఫోన్ లో ",
+        "please ",
+        "kindly ",
+        "just "
+    )
+
+    /**
+     * Parses a spoken phrase that may contain 1 or more chained commands.
+     */
+    fun parseChain(input: String): List<VoiceCommand> {
+        val cleaned = normalizeText(input)
+        if (cleaned.isEmpty()) return listOf(VoiceCommand.Unknown(input.trim()))
+
+        // Handle Telugu "<app> ఆన్ చేసి <next>" / "<app> ఓపెన్ చేసి <next>" / "<app> తెరిచి <next>"
+        val openAndMatch = Regex("^(.+?)\\s+(ఓపెన్|ఓపన్|ఆన్|స్టార్ట్)\\s+చేసి\\s+(.+)$")
+            .find(cleaned)
+        if (openAndMatch != null) {
+            val appPart = cleanAppSuffix(openAndMatch.groupValues[1].trim())
+            val secondPart = openAndMatch.groupValues[3].trim()
+            val secondCmd = parse(secondPart)
+            if (appPart.isNotEmpty() && secondCmd !is VoiceCommand.Unknown) {
+                val firstCmd = parseOpenOrSettings(appPart)
+                return listOf(firstCmd, secondCmd)
+            }
+        }
+
+        val openTerichiMatch = Regex("^(.+?)\\s+తెరిచి\\s+(.+)$").find(cleaned)
+        if (openTerichiMatch != null) {
+            val appPart = cleanAppSuffix(openTerichiMatch.groupValues[1].trim())
+            val secondPart = openTerichiMatch.groupValues[2].trim()
+            val secondCmd = parse(secondPart)
+            if (appPart.isNotEmpty() && secondCmd !is VoiceCommand.Unknown) {
+                return listOf(parseOpenOrSettings(appPart), secondCmd)
+            }
+        }
+
+        // Generic connector split (e.g., "open YouTube and scroll down")
+        for (connector in chainConnectors) {
+            val idx = cleaned.lowercase().indexOf(connector)
+            if (idx > 0) {
+                val left = cleaned.substring(0, idx).trim()
+                val right = cleaned.substring(idx + connector.length).trim()
+                if (left.isNotEmpty() && right.isNotEmpty()) {
+                    val leftCmd = parse(left)
+                    val rightCmd = parse(right)
+                    if (leftCmd !is VoiceCommand.Unknown && rightCmd !is VoiceCommand.Unknown) {
+                        return listOf(leftCmd, rightCmd)
+                    }
+                }
+            }
+        }
+
+        return listOf(parse(cleaned))
+    }
+
+    /**
+     * Tries all SpeechRecognizer candidates and returns the first actionable chain.
+     */
+    fun parseBestChain(candidates: List<String>): Pair<String, List<VoiceCommand>> {
+        val nonEmpty = candidates.map { it.trim() }.filter { it.isNotEmpty() }
+        if (nonEmpty.isEmpty()) return "" to listOf(VoiceCommand.Unknown(""))
+
+        for (candidate in nonEmpty) {
+            val chain = parseChain(candidate)
+            if (chain.any { it !is VoiceCommand.Unknown }) {
+                return candidate to chain
+            }
+        }
+        return nonEmpty.first() to listOf(VoiceCommand.Unknown(nonEmpty.first()))
+    }
+
     fun parse(input: String): VoiceCommand {
-        val raw = input
-            .replace("\u200C", "")
-            .replace("\u200D", "")
-            .trim()
-            .trimEnd('.', ',', '!', '?', '।')
-            .trim()
+        var raw = normalizeText(input)
         if (raw.isEmpty()) return VoiceCommand.Unknown(raw)
+
+        // Strip polite filler words at the start (e.g. "ప్లీజ్ యూట్యూబ్ ఓపెన్ చెయ్యి")
+        raw = stripLeadingFillers(raw)
+        if (raw.isEmpty()) return VoiceCommand.Unknown(input.trim())
+
         val text = raw.lowercase().replace(Regex("\\s+"), " ")
 
         // 1. Typing commands (check early so free-form text isn't hijacked by other keywords)
@@ -49,7 +140,7 @@ object VoiceCommandParser {
         // 6. Flashlight
         if (containsAny(
                 text,
-                "ఫ్లాష్ ఆన్", "ఫ్లాష్ లైట్ ఆన్", "ఫ్లాష్‌లైట్ ఆన్", "టార్చ్ ఆన్", "టార్చ్ లైట్ ఆన్", "టార్చ్ వెలిగించు", "లైట్ ఆన్",
+                "ఫ్లాష్ ఆన్", "ఫ్లాష్ లైట్ ఆన్", "ఫ్లాష్లైట్ ఆన్", "టార్చ్ ఆన్", "టార్చ్ లైట్ ఆన్", "టార్చ్ వెలిగించు", "లైట్ ఆన్",
                 "flashlight on", "torch on", "turn on flashlight", "turn on torch"
             )
         ) {
@@ -57,7 +148,7 @@ object VoiceCommandParser {
         }
         if (containsAny(
                 text,
-                "ఫ్లాష్ ఆఫ్", "ఫ్లాష్ లైట్ ఆఫ్", "ఫ్లాష్‌లైట్ ఆఫ్", "టార్చ్ ఆఫ్", "టార్చ్ లైట్ ఆఫ్", "టార్చ్ ఆపు", "లైట్ ఆఫ్",
+                "ఫ్లాష్ ఆఫ్", "ఫ్లాష్ లైట్ ఆఫ్", "ఫ్లాష్లైట్ ఆఫ్", "టార్చ్ ఆఫ్", "టార్చ్ లైట్ ఆఫ్", "టార్చ్ ఆపు", "లైట్ ఆఫ్",
                 "flashlight off", "torch off", "turn off flashlight", "turn off torch"
             )
         ) {
@@ -74,7 +165,7 @@ object VoiceCommandParser {
         if (containsAny(text, "సెట్టింగ్స్ ప్యానెల్", "క్విక్ సెట్టింగ్స్", "quick settings", "control center")) {
             return VoiceCommand.QuickSettings
         }
-        if (containsAny(text, "సెట్టింగ్స్ ఓపెన్", "సెట్టింగ్స్ ఆన్", "open settings") || text == "సెట్టింగ్స్" || text == "settings") {
+        if (containsAny(text, "సెట్టింగ్స్ ఓపెన్", "సెట్టింగ్స్ ఓపన్", "సెట్టింగ్స్ ఆన్", "open settings") || text == "సెట్టింగ్స్" || text == "settings") {
             return VoiceCommand.OpenSettings()
         }
 
@@ -124,7 +215,7 @@ object VoiceCommandParser {
         if (containsAny(text, "నోటిఫికేషన్లు", "నోటిఫికేషన్", "notifications", "notification panel")) {
             return VoiceCommand.Notifications
         }
-        if (containsAny(text, "స్క్రీన్ షాట్", "స్క్రీన్‌షాట్", "స్క్రీన్షాట్", "screenshot", "take screenshot")) {
+        if (containsAny(text, "స్క్రీన్ షాట్", "స్క్రీన్షాట్", "screenshot", "take screenshot")) {
             return VoiceCommand.Screenshot
         }
         if (containsAny(text, "పవర్ మెనూ", "power menu", "power dialog")) {
@@ -134,12 +225,27 @@ object VoiceCommandParser {
             return VoiceCommand.LockScreen
         }
 
-        // 10. Scrolling & swipe gestures
-        if (text == "down" || containsAny(text, "కిందికి", "కిందకి", "కిందకు", "క్రిందికి", "స్క్రోల్ డౌన్", "scroll down", "kindiki")) {
-            return VoiceCommand.ScrollDown
-        }
-        if (text == "up" || containsAny(text, "పైకి", "పైకు", "స్క్రోల్ అప్", "scroll up", "paiki")) {
+        // 10. Scrolling & swipe gestures (includes STT typos like "స్కూల్" for "స్క్రోల్")
+        if (text == "up" || containsAny(
+                text,
+                "పైకి", "పైకు", "పైన", "పై వైపు",
+                "స్క్రోల్ అప్", "పైకి స్క్రోల్", "స్క్రోల్ పైకి", "స్కూల్ అప్",
+                "ముందు వీడియో", "మునుపటి వీడియో", "పాత వీడియో", "ముందు రీల్",
+                "previous video", "previous reel", "scroll up", "paiki", "swipe down"
+            )
+        ) {
             return VoiceCommand.ScrollUp
+        }
+        if (text == "down" || text == "scroll" || text == "స్క్రోల్" || text == "స్క్రూల్" || text == "స్కూల్" || containsAny(
+                text,
+                "కిందికి", "కిందకి", "కిందకు", "క్రిందికి", "కింద",
+                "స్క్రోల్ డౌన్", "స్క్రోల్ చెయ్యి", "స్క్రోల్ చేయి", "స్క్రోల్ చేయ్", "స్క్రోల్ చేయండి", "స్క్రోల్",
+                "స్కూల్ చెయ్యి", "స్కూల్ చేయి", "స్కూల్ చేయ్", "స్కూల్ డౌన్", "స్క్రూల్",
+                "తరువాతి వీడియో", "తర్వాతి వీడియో", "నెక్స్ట్ వీడియో", "నెక్స్ట్ రీల్", "తరువాతి రీల్",
+                "next video", "next reel", "scroll down", "kindiki", "swipe up"
+            )
+        ) {
+            return VoiceCommand.ScrollDown
         }
         if (text == "left" || containsAny(text, "ఎడమవైపు", "ఎడమ", "swipe left")) {
             return VoiceCommand.SwipeLeft
@@ -151,7 +257,47 @@ object VoiceCommandParser {
         // 11. Open app ("ఇంస్టాగ్రామ్ ఓపెన్ చెయ్యి" / "యూట్యూబ్ ఆన్ చెయ్యి" / "open whatsapp")
         extractAppName(text, raw)?.let { return VoiceCommand.OpenApp(it) }
 
+        // 12. Direct known app name (e.g., user simply says "యూట్యూబ్", "ఇంస్టాగ్రామ్", "YouTube")
+        if (AppAliases.isKnownAlias(raw)) {
+            return VoiceCommand.OpenApp(raw)
+        }
+
         return VoiceCommand.Unknown(raw)
+    }
+
+    private fun parseOpenOrSettings(appName: String): VoiceCommand {
+        val cleaned = appName.trim()
+        if (cleaned.lowercase() == "సెట్టింగ్స్" || cleaned.lowercase() == "settings") {
+            return VoiceCommand.OpenSettings()
+        }
+        return VoiceCommand.OpenApp(cleaned)
+    }
+
+    private fun normalizeText(input: String): String {
+        return input
+            .replace("\u200C", "")
+            .replace("\u200D", "")
+            .trim()
+            .trimEnd('.', ',', '!', '?', '।')
+            .replace(Regex("\\s+"), " ")
+            .trim()
+    }
+
+    private fun stripLeadingFillers(input: String): String {
+        var current = input
+        var changed = true
+        while (changed) {
+            changed = false
+            val lower = current.lowercase()
+            for (filler in fillerWords) {
+                if (lower.startsWith(filler)) {
+                    current = current.substring(filler.length).trim()
+                    changed = true
+                    break
+                }
+            }
+        }
+        return current
     }
 
     private fun extractAfterPrefix(lower: String, raw: String, prefixes: List<String>): String? {
@@ -216,20 +362,24 @@ object VoiceCommandParser {
 
     private fun extractAppName(lower: String, raw: String): String? {
         val prefixes = listOf(
-            "ఓపెన్ చెయ్యండి ", "ఓపెన్ చేయండి ", "ఓపెన్ చెయ్యి ", "ఓపెన్ చేయి ", "ఓపెన్ చేయ్ ", "ఓపెన్ చెయ్ ", "ఓపెన్ ",
-            "ఆన్ చెయ్యండి ", "ఆన్ చేయండి ", "ఆన్ చెయ్యి ", "ఆన్ చేయి ", "ఆన్ చేయ్ ", "ఆన్ చెయ్ ", "ఆన్ ",
+            "ఓపెన్ చెయ్యండి ", "ఓపెన్ చేయండి ", "ఓపెన్ చెయ్యి ", "ఓపెన్ చేయి ", "ఓపెన్ చేయ్ ", "ఓపెన్ చెయ్ ", "ఓపెన్ చే ", "ఓపెన్ ",
+            "ఓపన్ చెయ్యి ", "ఓపన్ చేయి ", "ఓపన్ ",
+            "ఆన్ చెయ్యండి ", "ఆన్ చేయండి ", "ఆన్ చెయ్యి ", "ఆన్ చేయి ", "ఆన్ చేయ్ ", "ఆన్ చెయ్ ", "ఆన్ చే ", "ఆన్ ",
             "స్టార్ట్ చెయ్యి ", "స్టార్ట్ చేయి ", "స్టార్ట్ చేయ్ ", "స్టార్ట్ ",
-            "తెరవండి ", "తెరువు ", "తెరవమ్మా ",
-            "open ", "launch ", "start "
+            "చూపించండి ", "చూపించు ",
+            "తెరవండి ", "తెరువు ", "తెరు ", "తెరవమ్మా ",
+            "open ", "launch ", "start ", "show "
         )
         extractAfterPrefix(lower, raw, prefixes)?.let { return cleanAppSuffix(it) }
 
         val suffixes = listOf(
-            " ఓపెన్ చెయ్యండి", " ఓపెన్ చేయండి", " ఓపెన్ చెయ్యి", " ఓపెన్ చేయి", " ఓపెన్ చేయ్", " ఓపెన్ చెయ్", " ఓపెన్",
-            " ఆన్ చెయ్యండి", " ఆన్ చేయండి", " ఆన్ చెయ్యి", " ఆన్ చేయి", " ఆన్ చేయ్", " ఆన్ చెయ్", " ఆన్",
+            " ఓపెన్ చెయ్యండి", " ఓపెన్ చేయండి", " ఓపెన్ చెయ్యి", " ఓపెన్ చేయి", " ఓపెన్ చేయ్", " ఓపెన్ చెయ్", " ఓపెన్ చే", " ఓపెన్",
+            " ఓపన్ చెయ్యి", " ఓపన్ చేయి", " ఓపన్",
+            " ఆన్ చెయ్యండి", " ఆన్ చేయండి", " ఆన్ చెయ్యి", " ఆన్ చేయి", " ఆన్ చేయ్", " ఆన్ చెయ్", " ఆన్ చే", " ఆన్",
             " స్టార్ట్ చెయ్యి", " స్టార్ట్ చేయి", " స్టార్ట్ చేయ్", " స్టార్ట్",
-            " తెరవండి", " తెరువు", " పెట్టు", " పెట్టండి", " పెట్టమ్మా",
-            " open", " launch", " start"
+            " చూపించండి", " చూపించు",
+            " తెరవండి", " తెరువు", " తెరు", " పెట్టు", " పెట్టండి", " పెట్టమ్మా",
+            " open", " launch", " start", " show"
         )
         for (suffix in suffixes) {
             if (lower.endsWith(suffix)) {

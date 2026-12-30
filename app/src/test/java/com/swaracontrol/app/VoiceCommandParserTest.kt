@@ -67,4 +67,54 @@ class VoiceCommandParserTest {
         assertEquals(VoiceCommand.SetAlarm(6, 30), VoiceCommandParser.parse("అలారం 6 30"))
         assertEquals(VoiceCommand.SetAlarm(7, 15), VoiceCommandParser.parse("alarm 7:15"))
     }
+
+    @Test
+    fun parsesBareAppNamesAndFillers() {
+        assertEquals(VoiceCommand.OpenApp("యూట్యూబ్"), VoiceCommandParser.parse("యూట్యూబ్"))
+        assertEquals(VoiceCommand.OpenApp("ఇంస్టాగ్రామ్"), VoiceCommandParser.parse("ఇంస్టాగ్రామ్"))
+        assertEquals(VoiceCommand.OpenApp("యూట్యూబ్"), VoiceCommandParser.parse("ప్లీజ్ యూట్యూబ్ ఓపెన్ చెయ్యి"))
+        assertEquals(VoiceCommand.OpenApp("యూట్యూబ్"), VoiceCommandParser.parse("యూట్యూబ్ చూపించు"))
+        assertEquals(VoiceCommand.OpenApp("YouTube"), VoiceCommandParser.parse("YouTube"))
+    }
+
+    @Test
+    fun parsesScrollTyposAndReelsCommands() {
+        assertEquals(VoiceCommand.ScrollDown, VoiceCommandParser.parse("స్క్రోల్"))
+        assertEquals(VoiceCommand.ScrollDown, VoiceCommandParser.parse("స్క్రోల్ చెయ్యి"))
+        assertEquals(VoiceCommand.ScrollDown, VoiceCommandParser.parse("స్కూల్"))
+        assertEquals(VoiceCommand.ScrollDown, VoiceCommandParser.parse("స్కూల్ చెయ్యి"))
+        assertEquals(VoiceCommand.ScrollDown, VoiceCommandParser.parse("నెక్స్ట్ వీడియో"))
+        assertEquals(VoiceCommand.ScrollUp, VoiceCommandParser.parse("ముందు వీడియో"))
+        assertEquals(VoiceCommand.ScrollUp, VoiceCommandParser.parse("పైకి స్క్రోల్"))
+        assertEquals(VoiceCommand.ScrollDown, VoiceCommandParser.parse("scroll"))
+    }
+
+    @Test
+    fun parsesChainedMultiStepCommands() {
+        val teChain = VoiceCommandParser.parseChain("యూట్యూబ్ ఆన్ చేసి స్క్రోల్ చెయ్యి")
+        assertEquals(listOf(VoiceCommand.OpenApp("యూట్యూబ్"), VoiceCommand.ScrollDown), teChain)
+
+        val teChain2 = VoiceCommandParser.parseChain("ఇంస్టాగ్రామ్ తెరిచి పైకి స్క్రోల్ చెయ్యి")
+        assertEquals(listOf(VoiceCommand.OpenApp("ఇంస్టాగ్రామ్"), VoiceCommand.ScrollUp), teChain2)
+
+        val enChain = VoiceCommandParser.parseChain("open YouTube and scroll down")
+        assertEquals(listOf(VoiceCommand.OpenApp("YouTube"), VoiceCommand.ScrollDown), enChain)
+    }
+
+    @Test
+    fun picksBestCandidateAcrossRecognitionAlternatives() {
+        val (matched, chain) = VoiceCommandParser.parseBestChain(
+            listOf("ఏదో శబ్దం", "యూట్యూబ్ ఓపెన్ చెయ్యి", "random")
+        )
+        assertEquals("యూట్యూబ్ ఓపెన్ చెయ్యి", matched)
+        assertEquals(listOf(VoiceCommand.OpenApp("యూట్యూబ్")), chain)
+    }
+
+    @Test
+    fun resolvesAliasesAndComputesEditDistance() {
+        assertEquals("instagram", com.swaracontrol.app.voice.AppAliases.resolve("ఇన్\u200Cస్టాగ్రామ్"))
+        assertEquals("youtube", com.swaracontrol.app.voice.AppAliases.resolve("యూ ట్యూబ్"))
+        assertEquals("whatsapp", com.swaracontrol.app.voice.AppAliases.resolve("వాట్సాబ్"))
+        assertEquals(1, com.swaracontrol.app.voice.AppAliases.editDistance("instagrm", "instagram"))
+    }
 }

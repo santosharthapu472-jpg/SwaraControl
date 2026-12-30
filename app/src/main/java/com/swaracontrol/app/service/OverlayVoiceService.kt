@@ -491,13 +491,16 @@ class OverlayVoiceService : Service(), TextToSpeech.OnInitListener {
 
                 override fun onResults(results: Bundle?) {
                     if (destroyed) return
-                    val matches = results?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
-                    val spoken = matches?.firstOrNull()?.trim().orEmpty()
+                    val matches = results
+                        ?.getStringArrayList(SpeechRecognizer.RESULTS_RECOGNITION)
+                        ?.map { it.trim() }
+                        ?.filter { it.isNotEmpty() }
+                        .orEmpty()
 
                     if (activeSessionMode == MicMode.WAKE_STANDBY) {
-                        handleWakeTranscript(matches.orEmpty())
+                        handleWakeTranscript(matches)
                     } else {
-                        handleActiveCommand(spoken)
+                        handleActiveCommand(matches)
                     }
                 }
 
@@ -530,7 +533,7 @@ class OverlayVoiceService : Service(), TextToSpeech.OnInitListener {
             putExtra(RecognizerIntent.EXTRA_LANGUAGE, prefs.languageTag)
             putExtra(RecognizerIntent.EXTRA_LANGUAGE_PREFERENCE, prefs.languageTag)
             putExtra(RecognizerIntent.EXTRA_PARTIAL_RESULTS, true)
-            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 3)
+            putExtra(RecognizerIntent.EXTRA_MAX_RESULTS, 5)
             if (mode == MicMode.WAKE_STANDBY) {
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_COMPLETE_SILENCE_LENGTH_MILLIS, 1200L)
                 putExtra(RecognizerIntent.EXTRA_SPEECH_INPUT_POSSIBLY_COMPLETE_SILENCE_LENGTH_MILLIS, 1000L)
@@ -562,9 +565,14 @@ class OverlayVoiceService : Service(), TextToSpeech.OnInitListener {
 
         gentleVibrate()
 
-        if (wakeMatch.hasInlineCommand) {
-            // Single-sentence command: e.g., "హే స్వర యూట్యూబ్ ఆన్ చెయ్యి"
-            executeAndReport(wakeMatch.remainingCommand)
+        val inlineCandidates = candidates.mapNotNull { candidate ->
+            val match = WakeWordDetector.detect(candidate)
+            if (match != null && match.hasInlineCommand) match.remainingCommand else null
+        }
+
+        if (inlineCandidates.isNotEmpty()) {
+            // Single-sentence command: e.g., "హే స్వర యూట్యూబ్ ఆన్ చేసి స్క్రోల్ చెయ్యి"
+            executeCandidatesAndReport(inlineCandidates)
         } else {
             // Standalone "హే స్వర": wake up and listen for the next command
             val prompt = if (isTelugu()) "చెప్పండి..." else "Yes, listening..."
@@ -575,8 +583,8 @@ class OverlayVoiceService : Service(), TextToSpeech.OnInitListener {
         }
     }
 
-    private fun handleActiveCommand(spoken: String) {
-        if (spoken.isEmpty()) {
+    private fun handleActiveCommand(candidates: List<String>) {
+        if (candidates.isEmpty()) {
             showStatus(if (isTelugu()) "మాట వినపడలేదు" else "No speech detected", 2000L)
             if (prefs.wakeWordEnabled) {
                 scheduleListen(MicMode.WAKE_STANDBY, 800L)
@@ -586,36 +594,78 @@ class OverlayVoiceService : Service(), TextToSpeech.OnInitListener {
             return
         }
 
-        // If user repeated "హే స్వర" right inside active mode, strip it cleanly
-        val wake = WakeWordDetector.detect(spoken)
-        val commandText = if (wake != null) {
-            if (wake.hasInlineCommand) {
-                wake.remainingCommand
+        // Strip "హే స్వర" if repeated inside active mode across any candidate
+        val cleanedCandidates = mutableListOf<String>()
+        var sawOnlyWake = false
+        for (raw in candidates) {
+            val wake = WakeWordDetector.detect(raw)
+            if (wake != null) {
+                if (wake.hasInlineCommand) {
+                    cleanedCandidates.add(wake.remainingCommand)
+                } else {
+                    sawOnlyWake = true
+                }
             } else {
-                showStatus(if (isTelugu()) "చెప్పండి..." else "Listening...", 0L)
-                scheduleListen(MicMode.COMMAND_ACTIVE, 300L)
-                return
+                cleanedCandidates.add(raw)
             }
-        } else {
-            spoken
         }
 
-        executeAndReport(commandText)
+        if (cleanedCandidates.isEmpty() && sawOnlyWake) {
+            showStatus(if (isTelugu()) "చెప్పండి..." else "Listening...", 0L)
+            scheduleListen(MicMode.COMMAND_ACTIVE, 300L)
+            return
+        }
+
+        executeCandidatesAndReport(cleanedCandidates)
     }
 
-    private fun executeAndReport(commandText: String) {
-        val result = executor.execute(commandText)
-        val localized = result.localized(prefs.languageTag)
-        prefs.addHistory(commandText, localized)
-        showStatus(localized, 3000L)
-        sendBroadcast(Intent(ACTION_HISTORY_UPDATED).setPackage(packageName))
+    private fun executeCandidatesAndReport(candidates: List<String>) {
+        val (matchedText, chain) = executor.resolveBestChain(candidates)
+        val commands = chain.ifEmpty { listOf(com.swaracontrol.app.voice.VoiceCommand.Unknown(matchedText)) }
+        executeStepChain(matchedText, commands, index = 0, messages = mutableListOf())
+    }
 
-        val nextMode = if (prefs.wakeWordEnabled) MicMode.WAKE_STANDBY else MicMode.IDLE
-        if (nextMode == MicMode.IDLE) {
-            setMicModeUi(MicMode.IDLE)
-            speakThen(localized, null)
+    private fun executeStepChain(
+        spokenText: String,
+        commands: List<com.swaracontrol.app.voice.VoiceCommand>,
+        index: Int,
+        messages: MutableList<String>
+    ) {
+        if (destroyed || index >= commands.size) {
+            val summary = messages.joinToString(" → ")
+            prefs.addHistory(spokenText, summary)
+            showStatus(summary, 3200L)
+            sendBroadcast(Intent(ACTION_HISTORY_UPDATED).setPackage(packageName))
+
+            val nextMode = if (prefs.wakeWordEnabled) MicMode.WAKE_STANDBY else MicMode.IDLE
+            if (nextMode == MicMode.IDLE) {
+                setMicModeUi(MicMode.IDLE)
+                speakThen(summary, null)
+            } else {
+                speakThen(summary, MicMode.WAKE_STANDBY)
+            }
+            return
+        }
+
+        val currentCmd = commands[index]
+        val result = executor.executeCommand(currentCmd)
+        val localized = result.localized(prefs.languageTag)
+        messages.add(localized)
+
+        val hasNext = index + 1 < commands.size
+        if (hasNext && result.success) {
+            showStatus(localized, 0L)
+            val delayMs = when (currentCmd) {
+                is com.swaracontrol.app.voice.VoiceCommand.OpenApp,
+                is com.swaracontrol.app.voice.VoiceCommand.OpenSettings,
+                is com.swaracontrol.app.voice.VoiceCommand.WebSearch -> 1900L
+                else -> 650L
+            }
+            mainHandler.postDelayed({
+                executeStepChain(spokenText, commands, index + 1, messages)
+            }, delayMs)
         } else {
-            speakThen(localized, MicMode.WAKE_STANDBY)
+            executeStepChain(spokenText, commands, commands.size, messages)
         }
     }
 

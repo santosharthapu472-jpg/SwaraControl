@@ -67,29 +67,54 @@ class VoiceAccessibilityService : AccessibilityService() {
     }
 
     fun scroll(forward: Boolean): Boolean {
-        val root = rootInActiveWindow
-        if (root != null) {
-            val action = if (forward) {
-                AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
-            } else {
-                AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
-            }
-            val scrollable = findFirstScrollable(root)
-            if (scrollable != null && scrollable.performAction(action)) {
-                return true
-            }
+        // Vertical gesture swipe works reliably on YouTube feed, YouTube Shorts,
+        // Instagram Reels, Chrome, WhatsApp, and custom RecyclerViews where
+        // ACTION_SCROLL_FORWARD accidentally hits horizontal chip bars at the top.
+        val gestureOk = if (forward) swipeUp() else swipeDown()
+        if (gestureOk) return true
+
+        val root = rootInActiveWindow ?: return false
+        val action = if (forward) {
+            AccessibilityNodeInfo.ACTION_SCROLL_FORWARD
+        } else {
+            AccessibilityNodeInfo.ACTION_SCROLL_BACKWARD
         }
-        // Fallback to gesture swipe when custom views do not expose scroll actions
-        return if (forward) swipeUp() else swipeDown()
+        val scrollable = findLargestVerticalScrollable(root)
+        return scrollable != null && scrollable.performAction(action)
     }
 
-    fun swipeUp(): Boolean = dispatchSwipe(startXRatio = 0.5f, startYRatio = 0.78f, endXRatio = 0.5f, endYRatio = 0.25f)
+    // Use x = 0.45f so swipes stay safely away from a right-edge floating mic button.
+    fun swipeUp(): Boolean = dispatchSwipe(
+        startXRatio = 0.45f,
+        startYRatio = 0.78f,
+        endXRatio = 0.45f,
+        endYRatio = 0.20f,
+        durationMs = 360L
+    )
 
-    fun swipeDown(): Boolean = dispatchSwipe(startXRatio = 0.5f, startYRatio = 0.25f, endXRatio = 0.5f, endYRatio = 0.78f)
+    fun swipeDown(): Boolean = dispatchSwipe(
+        startXRatio = 0.45f,
+        startYRatio = 0.24f,
+        endXRatio = 0.45f,
+        endYRatio = 0.80f,
+        durationMs = 360L
+    )
 
-    fun swipeLeft(): Boolean = dispatchSwipe(startXRatio = 0.85f, startYRatio = 0.5f, endXRatio = 0.15f, endYRatio = 0.5f)
+    fun swipeLeft(): Boolean = dispatchSwipe(
+        startXRatio = 0.84f,
+        startYRatio = 0.5f,
+        endXRatio = 0.14f,
+        endYRatio = 0.5f,
+        durationMs = 300L
+    )
 
-    fun swipeRight(): Boolean = dispatchSwipe(startXRatio = 0.15f, startYRatio = 0.5f, endXRatio = 0.85f, endYRatio = 0.5f)
+    fun swipeRight(): Boolean = dispatchSwipe(
+        startXRatio = 0.14f,
+        startYRatio = 0.5f,
+        endXRatio = 0.84f,
+        endYRatio = 0.5f,
+        durationMs = 300L
+    )
 
     fun clickByText(rawQuery: String): Boolean {
         val query = rawQuery.trim().lowercase()
@@ -168,14 +193,30 @@ class VoiceAccessibilityService : AccessibilityService() {
         return null
     }
 
-    private fun findFirstScrollable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
-        if (node.isScrollable) return node
-        for (i in 0 until node.childCount) {
-            val child = node.getChild(i) ?: continue
-            val result = findFirstScrollable(child)
-            if (result != null) return result
+    private fun findLargestVerticalScrollable(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
+        val screenHeight = resources.displayMetrics.heightPixels
+        var best: AccessibilityNodeInfo? = null
+        var bestArea = 0L
+
+        fun walk(current: AccessibilityNodeInfo) {
+            if (current.isScrollable && current.isVisibleToUser) {
+                val rect = android.graphics.Rect()
+                current.getBoundsInScreen(rect)
+                val isTallVertical = rect.height() > rect.width() && rect.height() >= (screenHeight * 0.28f)
+                val area = rect.width().toLong() * rect.height().toLong()
+                if (isTallVertical && area > bestArea) {
+                    bestArea = area
+                    best = current
+                }
+            }
+            for (i in 0 until current.childCount) {
+                val child = current.getChild(i) ?: continue
+                walk(child)
+            }
         }
-        return null
+
+        walk(node)
+        return best
     }
 
     private fun findEditableNode(node: AccessibilityNodeInfo): AccessibilityNodeInfo? {
@@ -198,7 +239,8 @@ class VoiceAccessibilityService : AccessibilityService() {
         startXRatio: Float,
         startYRatio: Float,
         endXRatio: Float,
-        endYRatio: Float
+        endYRatio: Float,
+        durationMs: Long
     ): Boolean {
         val metrics = resources.displayMetrics
         val startX = metrics.widthPixels * startXRatio
@@ -210,7 +252,7 @@ class VoiceAccessibilityService : AccessibilityService() {
             moveTo(startX, startY)
             lineTo(endX, endY)
         }
-        val stroke = GestureDescription.StrokeDescription(path, 0L, 280L)
+        val stroke = GestureDescription.StrokeDescription(path, 0L, durationMs)
         return dispatchGesture(
             GestureDescription.Builder().addStroke(stroke).build(),
             null,
@@ -223,8 +265,9 @@ class VoiceAccessibilityService : AccessibilityService() {
         var instance: VoiceAccessibilityService? = null
             private set
 
-        fun isEnabled(context: Context): Boolean {
-            if (instance != null) return true
+        fun isConnected(): Boolean = instance != null
+
+        fun isEnabledInSettings(context: Context): Boolean {
             val enabledServices = Settings.Secure.getString(
                 context.contentResolver,
                 Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
@@ -236,5 +279,7 @@ class VoiceAccessibilityService : AccessibilityService() {
                     it.equals(expectedShort, ignoreCase = true)
             }
         }
+
+        fun isEnabled(context: Context): Boolean = isConnected() || isEnabledInSettings(context)
     }
 }
