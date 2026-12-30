@@ -131,13 +131,14 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     }
 
     private fun setupControls() {
-        // Restore language & TTS preference
+        // Restore language, TTS & wake word preference
         if (prefs.languageTag == AppPreferences.LANG_ENGLISH) {
             binding.rbEnglish.isChecked = true
         } else {
             binding.rbTelugu.isChecked = true
         }
         binding.switchTts.isChecked = prefs.ttsEnabled
+        binding.switchWakeWord.isChecked = prefs.wakeWordEnabled
 
         binding.rgLanguage.setOnCheckedChangeListener { _, checkedId ->
             prefs.languageTag = if (checkedId == R.id.rbEnglish) {
@@ -148,10 +149,17 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
             if (ttsReady) {
                 tts?.language = Locale.forLanguageTag(prefs.languageTag)
             }
+            notifyOverlaySettingsChanged()
         }
 
         binding.switchTts.setOnCheckedChangeListener { _, isChecked ->
             prefs.ttsEnabled = isChecked
+            notifyOverlaySettingsChanged()
+        }
+
+        binding.switchWakeWord.setOnCheckedChangeListener { _, isChecked ->
+            prefs.wakeWordEnabled = isChecked
+            notifyOverlaySettingsChanged()
         }
 
         binding.btnGrantMic.setOnClickListener {
@@ -299,6 +307,12 @@ class MainActivity : AppCompatActivity(), TextToSpeech.OnInitListener {
     private fun hasMicPermission(): Boolean =
         ContextCompat.checkSelfPermission(this, Manifest.permission.RECORD_AUDIO) ==
             PackageManager.PERMISSION_GRANTED
+
+    private fun notifyOverlaySettingsChanged() {
+        if (OverlayVoiceService.isRunning) {
+            sendBroadcast(Intent(OverlayVoiceService.ACTION_SETTINGS_UPDATED).setPackage(packageName))
+        }
+    }
 
     private fun hasCallAndContactsPermission(): Boolean {
         val call = ContextCompat.checkSelfPermission(this, Manifest.permission.CALL_PHONE) ==

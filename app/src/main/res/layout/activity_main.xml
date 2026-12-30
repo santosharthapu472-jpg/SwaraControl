@@ -326,6 +326,24 @@
                     android:text="కమాండ్ చేసిన తర్వాత సమాధానం చెప్పు (Voice Reply)"
                     android:textColor="@color/text_primary"
                     android:textSize="13sp" />
+
+                <com.google.android.material.materialswitch.MaterialSwitch
+                    android:id="@+id/switchWakeWord"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="6dp"
+                    android:checked="true"
+                    android:text="&quot;హే స్వర&quot; అనగానే ఆటోమేటిక్‌గా ఆన్ చేయి (Wake Word)"
+                    android:textColor="@color/text_primary"
+                    android:textSize="13sp" />
+
+                <TextView
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="2dp"
+                    android:text="మైక్ నీలం రంగు = &quot;హే స్వర&quot; కోసం వింటోంది • ఎరుపు = కమాండ్ వింటోంది • ఒకేసారి &quot;హే స్వర యూట్యూబ్ ఆన్ చెయ్యి&quot; అని కూడా అనవచ్చు. (గమనిక: ఇది ఎక్కువ బ్యాటరీ వాడుతుంది.)"
+                    android:textColor="@color/text_secondary"
+                    android:textSize="11sp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 

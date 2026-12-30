@@ -20,6 +20,10 @@ class AppPreferences(context: Context) {
         get() = prefs.getBoolean(KEY_TTS_ENABLED, true)
         set(value) = prefs.edit().putBoolean(KEY_TTS_ENABLED, value).apply()
 
+    var wakeWordEnabled: Boolean
+        get() = prefs.getBoolean(KEY_WAKE_WORD, true)
+        set(value) = prefs.edit().putBoolean(KEY_WAKE_WORD, value).apply()
+
     fun addHistory(command: String, result: String) {
         val current = getHistoryMutable()
         val time = SimpleDateFormat("HH:mm", Locale.getDefault()).format(Date())
@@ -56,6 +60,7 @@ class AppPreferences(context: Context) {
         private const val PREFS_NAME = "swara_control_prefs"
         private const val KEY_LANGUAGE = "language_tag"
         private const val KEY_TTS_ENABLED = "tts_enabled"
+        private const val KEY_WAKE_WORD = "wake_word_enabled"
         private const val KEY_HISTORY = "command_history"
         private const val MAX_HISTORY = 15
 
