@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:tools="http://schemas.android.com/tools">
 
     <!-- Voice recording & foreground service -->
     <uses-permission android:name="android.permission.RECORD_AUDIO" />
@@ -7,18 +8,21 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
 
-    <!-- Floating mic button over other apps -->
+    <!-- Floating mic button & numbered screen overlay over other apps -->
     <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
 
-    <!-- Optional phone & contacts voice commands -->
+    <!-- Optional phone, contacts & brightness voice commands -->
     <uses-permission android:name="android.permission.CALL_PHONE" />
     <uses-permission android:name="android.permission.READ_CONTACTS" />
+    <uses-permission
+        android:name="android.permission.WRITE_SETTINGS"
+        tools:ignore="ProtectedPermissions" />
 
     <!-- Flashlight / torch & haptic feedback -->
     <uses-permission android:name="android.permission.CAMERA" />
     <uses-permission android:name="android.permission.VIBRATE" />
 
-    <!-- Needed for opening alarms -->
+    <!-- Needed for opening alarms & timers -->
     <uses-permission android:name="com.android.alarm.permission.SET_ALARM" />
 
     <!-- Required on Android 11+ so SpeechRecognizer & app launching can discover packages -->

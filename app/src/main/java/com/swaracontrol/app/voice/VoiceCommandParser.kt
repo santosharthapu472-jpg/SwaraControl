@@ -2,12 +2,10 @@ package com.swaracontrol.app.voice
 
 /**
  * Parses Telugu, Tanglish (Romanized Telugu), and English voice transcripts
- * into strongly-typed [VoiceCommand] objects, including multi-step chains
- * (e.g., "యూట్యూబ్ ఆన్ చేసి కిందికి స్క్రోల్ చెయ్యి").
+ * into strongly-typed [VoiceCommand] objects for full-phone voice control.
  */
 object VoiceCommandParser {
 
-    // Connectors that split two commands spoken together in one sentence.
     private val chainConnectors = listOf(
         " ఆ తర్వాత ",
         " తర్వాత ",
@@ -32,14 +30,10 @@ object VoiceCommandParser {
         "just "
     )
 
-    /**
-     * Parses a spoken phrase that may contain 1 or more chained commands.
-     */
     fun parseChain(input: String): List<VoiceCommand> {
         val cleaned = normalizeText(input)
         if (cleaned.isEmpty()) return listOf(VoiceCommand.Unknown(input.trim()))
 
-        // Handle Telugu "<app> ఆన్ చేసి <next>" / "<app> ఓపెన్ చేసి <next>" / "<app> తెరిచి <next>"
         val openAndMatch = Regex("^(.+?)\\s+(ఓపెన్|ఓపన్|ఆన్|స్టార్ట్)\\s+చేసి\\s+(.+)$")
             .find(cleaned)
         if (openAndMatch != null) {
@@ -47,8 +41,7 @@ object VoiceCommandParser {
             val secondPart = openAndMatch.groupValues[3].trim()
             val secondCmd = parse(secondPart)
             if (appPart.isNotEmpty() && secondCmd !is VoiceCommand.Unknown) {
-                val firstCmd = parseOpenOrSettings(appPart)
-                return listOf(firstCmd, secondCmd)
+                return listOf(parseOpenOrSettings(appPart), secondCmd)
             }
         }
 
@@ -62,7 +55,6 @@ object VoiceCommandParser {
             }
         }
 
-        // Generic connector split (e.g., "open YouTube and scroll down")
         for (connector in chainConnectors) {
             val idx = cleaned.lowercase().indexOf(connector)
             if (idx > 0) {
@@ -81,9 +73,6 @@ object VoiceCommandParser {
         return listOf(parse(cleaned))
     }
 
-    /**
-     * Tries all SpeechRecognizer candidates and returns the first actionable chain.
-     */
     fun parseBestChain(candidates: List<String>): Pair<String, List<VoiceCommand>> {
         val nonEmpty = candidates.map { it.trim() }.filter { it.isNotEmpty() }
         if (nonEmpty.isEmpty()) return "" to listOf(VoiceCommand.Unknown(""))
@@ -101,13 +90,12 @@ object VoiceCommandParser {
         var raw = normalizeText(input)
         if (raw.isEmpty()) return VoiceCommand.Unknown(raw)
 
-        // Strip polite filler words at the start (e.g. "ప్లీజ్ యూట్యూబ్ ఓపెన్ చెయ్యి")
         raw = stripLeadingFillers(raw)
         if (raw.isEmpty()) return VoiceCommand.Unknown(input.trim())
 
         val text = raw.lowercase().replace(Regex("\\s+"), " ")
 
-        // 1. Typing commands (check early so free-form text isn't hijacked by other keywords)
+        // 1. Typing & keyboard editing
         extractAfterPrefix(
             text,
             raw,
@@ -117,7 +105,33 @@ object VoiceCommandParser {
             )
         )?.let { return VoiceCommand.TypeText(it) }
 
-        // 2. Web search
+        if (containsAny(text, "టెక్స్ట్ క్లియర్", "క్లియర్ టెక్స్ట్", "మొత్తం తీసేయి", "క్లియర్ చెయ్యి", "క్లియర్ చేయి", "clear text", "delete all")) {
+            return VoiceCommand.ClearText
+        }
+        if (containsAny(text, "ఎంటర్ నొక్కు", "ఎంటర్", "సబ్మిట్", "press enter", "enter", "submit")) {
+            return VoiceCommand.PressEnter
+        }
+        if (text == "కాపీ" || text == "copy" || containsAny(text, "కాపీ చెయ్యి", "కాపీ చేయి", "copy text")) {
+            return VoiceCommand.CopyText
+        }
+        if (text == "పేస్ట్" || text == "paste" || containsAny(text, "పేస్ట్ చెయ్యి", "పేస్ట్ చేయి", "paste text")) {
+            return VoiceCommand.PasteText
+        }
+
+        // 2. WhatsApp quick message composer
+        extractAfterPrefix(
+            text,
+            raw,
+            listOf(
+                "వాట్సాప్ లో మెసేజ్ ", "వాట్సాప్లో మెసేజ్ ", "వాట్సాప్ లో ", "వాట్సాప్లో ",
+                "whatsapp message ", "send whatsapp "
+            )
+        )?.let { return VoiceCommand.ShareText(it) }
+
+        // 3. YouTube direct search ("యూట్యూబ్‌లో తెలుగు సాంగ్స్ వెతుకు" / "play Telugu songs on youtube")
+        extractYouTubeQuery(text, raw)?.let { return VoiceCommand.YouTubeSearch(it) }
+
+        // 4. Web search
         extractAfterPrefix(
             text,
             raw,
@@ -128,16 +142,39 @@ object VoiceCommandParser {
             )
         )?.let { return VoiceCommand.WebSearch(it) }
 
-        // 3. Call commands
+        // 5. Calls
         extractCallTarget(text, raw)?.let { return VoiceCommand.CallContact(it) }
 
-        // 4. Alarm command ("అలారం 6 30" / "alarm 7:15")
+        // 6. Timer & Alarm
+        extractTimerSeconds(text)?.let { return VoiceCommand.SetTimer(it) }
         extractAlarm(text)?.let { (hour, minute) -> return VoiceCommand.SetAlarm(hour, minute) }
 
-        // 5. Screen click by visible label
+        // 7. Numbered screen control (Voice Access style)
+        if (containsAny(text, "నంబర్లు తీసేయి", "నంబర్లు ఆపు", "నెంబర్లు తీసేయి", "నంబర్స్ ఆఫ్", "hide numbers", "remove numbers")) {
+            return VoiceCommand.HideNumbers
+        }
+        if (containsAny(text, "నంబర్లు చూపించు", "నెంబర్లు చూపించు", "నంబర్లు", "నెంబర్లు", "show numbers", "show labels", "numbers")) {
+            return VoiceCommand.ShowNumbers
+        }
+        extractClickNumber(text)?.let { return VoiceCommand.ClickNumber(it) }
+
+        // 8. Screen reading
+        if (containsAny(text, "స్క్రీన్ చదువు", "ఇక్కడ ఏముంది", "ఏముంది స్క్రీన్", "చదువు", "read screen", "what is on screen", "what's on screen")) {
+            return VoiceCommand.ReadScreen
+        }
+
+        // 9. Double-tap / Like / Center tap
+        if (containsAny(text, "డబుల్ ట్యాప్", "లైక్ చెయ్యి", "లైక్ చేయి", "లైక్ కొట్టు", "double tap", "like video", "like this") || text == "లైక్" || text == "like") {
+            return VoiceCommand.DoubleTapCenter
+        }
+        if (containsAny(text, "మధ్యలో నొక్కు", "స్క్రీన్ మధ్యలో", "tap center", "click center")) {
+            return VoiceCommand.TapCenter
+        }
+
+        // 10. Screen click by visible label
         extractClickLabel(text, raw)?.let { return VoiceCommand.ClickText(it) }
 
-        // 6. Flashlight
+        // 11. Flashlight
         if (containsAny(
                 text,
                 "ఫ్లాష్ ఆన్", "ఫ్లాష్ లైట్ ఆన్", "ఫ్లాష్లైట్ ఆన్", "టార్చ్ ఆన్", "టార్చ్ లైట్ ఆన్", "టార్చ్ వెలిగించు", "లైట్ ఆన్",
@@ -155,12 +192,44 @@ object VoiceCommandParser {
             return VoiceCommand.SetFlashlight(false)
         }
 
-        // 7. Specific settings panels
-        if (containsAny(text, "వైఫై సెట్టింగ్స్", "వై-ఫై సెట్టింగ్స్", "wifi settings", "wi-fi settings")) {
+        // 12. Brightness
+        if (containsAny(text, "బ్రైట్నెస్ ఫుల్", "ఫుల్ బ్రైట్నెస్", "బ్రైట్నెస్ ఎక్కువ", "full brightness", "max brightness")) {
+            return VoiceCommand.BrightnessMax
+        }
+        if (containsAny(text, "బ్రైట్నెస్ తక్కువ", "లో బ్రైట్నెస్", "low brightness", "min brightness")) {
+            return VoiceCommand.BrightnessLow
+        }
+        if (containsAny(text, "బ్రైట్నెస్ పెంచు", "బ్రైట్నెస్ పెంచండి", "వెలుతురు పెంచు", "brightness up", "increase brightness")) {
+            return VoiceCommand.BrightnessUp
+        }
+        if (containsAny(text, "బ్రైట్నెస్ తగ్గించు", "బ్రైట్నెస్ తగ్గించండి", "వెలుతురు తగ్గించు", "brightness down", "decrease brightness")) {
+            return VoiceCommand.BrightnessDown
+        }
+
+        // 13. Settings panels (Wi-Fi, Bluetooth, Data, Airplane, Display, Sound, Battery, Location, Hotspot)
+        if (containsAny(text, "వైఫై సెట్టింగ్స్", "వై-ఫై సెట్టింగ్స్", "వైఫై", "వై-ఫై", "ఇంటర్నెట్ సెట్టింగ్స్", "మొబైల్ డేటా", "wifi settings", "wi-fi", "wifi", "mobile data", "internet")) {
             return VoiceCommand.OpenSettings("wifi")
         }
-        if (containsAny(text, "బ్లూటూత్ సెట్టింగ్స్", "bluetooth settings")) {
+        if (containsAny(text, "బ్లూటూత్ సెట్టింగ్స్", "బ్లూటూత్", "bluetooth")) {
             return VoiceCommand.OpenSettings("bluetooth")
+        }
+        if (containsAny(text, "ఫ్లైట్ మోడ్", "ఏరోప్లేన్ మోడ్", "airplane mode", "flight mode")) {
+            return VoiceCommand.OpenSettings("airplane")
+        }
+        if (containsAny(text, "హాట్స్పాట్", "హాట్ స్పాట్", "hotspot")) {
+            return VoiceCommand.OpenSettings("hotspot")
+        }
+        if (containsAny(text, "డిస్ప్లే సెట్టింగ్స్", "display settings")) {
+            return VoiceCommand.OpenSettings("display")
+        }
+        if (containsAny(text, "సౌండ్ సెట్టింగ్స్", "sound settings")) {
+            return VoiceCommand.OpenSettings("sound")
+        }
+        if (containsAny(text, "బ్యాటరీ సెట్టింగ్స్", "బ్యాటరీ సేవర్", "battery settings", "battery saver")) {
+            return VoiceCommand.OpenSettings("battery")
+        }
+        if (containsAny(text, "లొకేషన్ సెట్టింగ్స్", "లొకేషన్", "location", "gps")) {
+            return VoiceCommand.OpenSettings("location")
         }
         if (containsAny(text, "సెట్టింగ్స్ ప్యానెల్", "క్విక్ సెట్టింగ్స్", "quick settings", "control center")) {
             return VoiceCommand.QuickSettings
@@ -169,7 +238,7 @@ object VoiceCommandParser {
             return VoiceCommand.OpenSettings()
         }
 
-        // 8. Volume & media (must run before generic scroll keywords like "up"/"down")
+        // 14. Volume, ringer & media (before scroll keywords!)
         if (containsAny(
                 text,
                 "వాల్యూమ్ పెంచు", "వాల్యూమ్ పెంచండి", "సౌండ్ పెంచు", "సౌండ్ పెంచండి", "శబ్దం పెంచు", "సౌండ్ ఎక్కువ",
@@ -185,6 +254,12 @@ object VoiceCommandParser {
             )
         ) {
             return VoiceCommand.VolumeDown
+        }
+        if (containsAny(text, "వైబ్రేట్", "vibrate")) {
+            return VoiceCommand.VibrateMode
+        }
+        if (containsAny(text, "రింగ్ మోడ్", "నార్మల్ మోడ్", "normal mode", "ring mode")) {
+            return VoiceCommand.NormalRingerMode
         }
         if (containsAny(text, "అన్మ్యూట్", "అన్ మ్యూట్", "సౌండ్ ఆన్", "unmute")) {
             return VoiceCommand.Unmute
@@ -202,7 +277,13 @@ object VoiceCommandParser {
             return VoiceCommand.MediaPlayPause
         }
 
-        // 9. System navigation
+        // 15. System navigation & multitasking
+        if (containsAny(text, "అన్ని యాప్స్ క్లోజ్", "క్లియర్ ఆల్", "అన్నీ క్లోజ్", "close all apps", "clear all apps", "clear recents")) {
+            return VoiceCommand.ClearAllApps
+        }
+        if (containsAny(text, "స్ప్లిట్ స్క్రీన్", "split screen")) {
+            return VoiceCommand.SplitScreen
+        }
         if (containsAny(text, "వెనక్కి", "వెనక్కు", "వెనుకకు", "బ్యాక్", "back", "venakki")) {
             return VoiceCommand.Back
         }
@@ -225,7 +306,13 @@ object VoiceCommandParser {
             return VoiceCommand.LockScreen
         }
 
-        // 10. Scrolling & swipe gestures (includes STT typos like "స్కూల్" for "స్క్రోల్")
+        // 16. Scrolling & swipe gestures (top/bottom checked first!)
+        if (containsAny(text, "పైదాకా", "మొదటికి", "స్క్రోల్ టాప్", "scroll to top", "go to top")) {
+            return VoiceCommand.ScrollToTop
+        }
+        if (containsAny(text, "కిందిదాకా", "చివరికి", "స్క్రోల్ బాటమ్", "scroll to bottom", "go to bottom")) {
+            return VoiceCommand.ScrollToBottom
+        }
         if (text == "up" || containsAny(
                 text,
                 "పైకి", "పైకు", "పైన", "పై వైపు",
@@ -254,10 +341,10 @@ object VoiceCommandParser {
             return VoiceCommand.SwipeRight
         }
 
-        // 11. Open app ("ఇంస్టాగ్రామ్ ఓపెన్ చెయ్యి" / "యూట్యూబ్ ఆన్ చెయ్యి" / "open whatsapp")
+        // 17. Open app
         extractAppName(text, raw)?.let { return VoiceCommand.OpenApp(it) }
 
-        // 12. Direct known app name (e.g., user simply says "యూట్యూబ్", "ఇంస్టాగ్రామ్", "YouTube")
+        // 18. Direct known app name
         if (AppAliases.isKnownAlias(raw)) {
             return VoiceCommand.OpenApp(raw)
         }
@@ -298,6 +385,52 @@ object VoiceCommandParser {
             }
         }
         return current
+    }
+
+    private fun extractYouTubeQuery(lower: String, raw: String): String? {
+        val prefixes = listOf(
+            "యూట్యూబ్ లో ", "యూట్యూబ్లో ", "యుట్యూబ్ లో ", "యుట్యూబ్లో ",
+            "youtube search ", "search youtube for ", "search youtube ", "play on youtube "
+        )
+        for (prefix in prefixes) {
+            if (lower.startsWith(prefix)) {
+                val query = raw.substring(prefix.length)
+                    .replace(Regex("\\s*(వెతుకు|సెర్చ్ చెయ్యి|సెర్చ్ చేయి|సెర్చ్|ప్లే చెయ్యి|ప్లే చేయి|పెట్టు|చూపించు)$"), "")
+                    .trim()
+                if (query.isNotEmpty()) return query
+            }
+        }
+        val enPlay = Regex("^play (.+?) on youtube$", RegexOption.IGNORE_CASE).find(raw)
+        if (enPlay != null) {
+            val q = enPlay.groupValues[1].trim()
+            if (q.isNotEmpty()) return q
+        }
+        return null
+    }
+
+    private fun extractClickNumber(lower: String): Int? {
+        val patterns = listOf(
+            Regex("^(\\d{1,2})\\s*(నొక్కు|నొక్కండి|క్లిక్|క్లిక్ చెయ్యి|క్లిక్ చేయి|ట్యాప్)$"),
+            Regex("^(నంబర్|నెంబర్|number|click|tap|press)\\s*(\\d{1,2})$")
+        )
+        for ((idx, pattern) in patterns.withIndex()) {
+            val m = pattern.find(lower) ?: continue
+            val num = (if (idx == 0) m.groupValues[1] else m.groupValues[2]).toIntOrNull() ?: continue
+            if (num in 1..30) return num
+        }
+        return null
+    }
+
+    private fun extractTimerSeconds(lower: String): Int? {
+        if (!containsAny(lower, "టైమర్", "timer")) return null
+        val match = Regex("(\\d{1,3})").find(lower) ?: return null
+        val value = match.groupValues[1].toIntOrNull() ?: return null
+        if (value <= 0) return null
+        return if (containsAny(lower, "సెకను", "సెకన్ల", "సెకండ్", "second", "sec")) {
+            value
+        } else {
+            value * 60
+        }
     }
 
     private fun extractAfterPrefix(lower: String, raw: String, prefixes: List<String>): String? {

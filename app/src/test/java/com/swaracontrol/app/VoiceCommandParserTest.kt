@@ -117,4 +117,54 @@ class VoiceCommandParserTest {
         assertEquals("whatsapp", com.swaracontrol.app.voice.AppAliases.resolve("వాట్సాబ్"))
         assertEquals(1, com.swaracontrol.app.voice.AppAliases.editDistance("instagrm", "instagram"))
     }
+
+    @Test
+    fun parsesNumberedScreenControlAndReading() {
+        assertEquals(VoiceCommand.ShowNumbers, VoiceCommandParser.parse("నంబర్లు చూపించు"))
+        assertEquals(VoiceCommand.ShowNumbers, VoiceCommandParser.parse("show numbers"))
+        assertEquals(VoiceCommand.HideNumbers, VoiceCommandParser.parse("నంబర్లు తీసేయి"))
+        assertEquals(VoiceCommand.ClickNumber(3), VoiceCommandParser.parse("3 నొక్కు"))
+        assertEquals(VoiceCommand.ClickNumber(5), VoiceCommandParser.parse("నంబర్ 5"))
+        assertEquals(VoiceCommand.ClickNumber(2), VoiceCommandParser.parse("click 2"))
+        assertEquals(VoiceCommand.ReadScreen, VoiceCommandParser.parse("స్క్రీన్ చదువు"))
+        assertEquals(VoiceCommand.DoubleTapCenter, VoiceCommandParser.parse("లైక్ చెయ్యి"))
+        assertEquals(VoiceCommand.TapCenter, VoiceCommandParser.parse("మధ్యలో నొక్కు"))
+    }
+
+    @Test
+    fun parsesBrightnessRingerEditingAndPanels() {
+        assertEquals(VoiceCommand.BrightnessUp, VoiceCommandParser.parse("బ్రైట్‌నెస్ పెంచు"))
+        assertEquals(VoiceCommand.BrightnessDown, VoiceCommandParser.parse("brightness down"))
+        assertEquals(VoiceCommand.BrightnessMax, VoiceCommandParser.parse("బ్రైట్‌నెస్ ఫుల్"))
+        assertEquals(VoiceCommand.VibrateMode, VoiceCommandParser.parse("వైబ్రేట్"))
+        assertEquals(VoiceCommand.NormalRingerMode, VoiceCommandParser.parse("రింగ్ మోడ్"))
+        assertEquals(VoiceCommand.ClearText, VoiceCommandParser.parse("క్లియర్ చెయ్యి"))
+        assertEquals(VoiceCommand.PressEnter, VoiceCommandParser.parse("ఎంటర్"))
+        assertEquals(VoiceCommand.CopyText, VoiceCommandParser.parse("కాపీ"))
+        assertEquals(VoiceCommand.PasteText, VoiceCommandParser.parse("పేస్ట్"))
+        assertEquals(VoiceCommand.ClearAllApps, VoiceCommandParser.parse("అన్ని యాప్స్ క్లోజ్"))
+        assertEquals(VoiceCommand.SplitScreen, VoiceCommandParser.parse("స్ప్లిట్ స్క్రీన్"))
+        assertEquals(VoiceCommand.ScrollToTop, VoiceCommandParser.parse("పైదాకా"))
+        assertEquals(VoiceCommand.ScrollToBottom, VoiceCommandParser.parse("scroll to bottom"))
+        assertEquals(VoiceCommand.OpenSettings("wifi"), VoiceCommandParser.parse("వైఫై"))
+        assertEquals(VoiceCommand.OpenSettings("airplane"), VoiceCommandParser.parse("ఫ్లైట్ మోడ్"))
+    }
+
+    @Test
+    fun parsesYouTubeSearchWhatsAppAndTimers() {
+        assertEquals(
+            VoiceCommand.YouTubeSearch("తెలుగు సాంగ్స్"),
+            VoiceCommandParser.parse("యూట్యూబ్‌లో తెలుగు సాంగ్స్ వెతుకు")
+        )
+        assertEquals(
+            VoiceCommand.YouTubeSearch("Telugu news"),
+            VoiceCommandParser.parse("play Telugu news on youtube")
+        )
+        assertEquals(
+            VoiceCommand.ShareText("హాయ్ ఎలా ఉన్నావు"),
+            VoiceCommandParser.parse("వాట్సాప్‌లో హాయ్ ఎలా ఉన్నావు")
+        )
+        assertEquals(VoiceCommand.SetTimer(300), VoiceCommandParser.parse("టైమర్ 5 నిమిషాలు"))
+        assertEquals(VoiceCommand.SetTimer(30), VoiceCommandParser.parse("timer 30 seconds"))
+    }
 }
